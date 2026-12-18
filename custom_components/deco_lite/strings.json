@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Deco Lite",
+        "description": "Read-only connection to your TP-Link Deco. Use the IP of the main Deco and the password of the owner account (the app login with username admin).",
+        "data": {"host": "Main Deco IP or URL", "password": "Owner password"}
+      },
+      "reauth_confirm": {
+        "title": "Deco Lite: sign in again",
+        "description": "The Deco refused the login. If you logged in as the owner somewhere else, log out there and enter the password again.",
+        "data": {"password": "Owner password"}
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the Deco at that address.",
+      "invalid_auth": "Password rejected, or the owner account is logged in elsewhere.",
+      "unsupported_firmware": "This Deco firmware uses the legacy web login, which Deco Lite does not support."
+    },
+    "abort": {
+      "already_configured": "This Deco mesh is already set up.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Deco Lite options",
+        "data": {"scan_interval": "Polling interval (seconds, minimum 30)"}
+      }
+    }
+  }
+}

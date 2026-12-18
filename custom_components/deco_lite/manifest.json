@@ -1,0 +1,13 @@
+{
+  "domain": "deco_lite",
+  "name": "Deco Lite",
+  "codeowners": ["@jwadeswart"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/jwadeswart/deco-lite",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "loggers": ["custom_components.deco_lite"],
+  "requirements": [],
+  "version": "0.1.0"
+}
