@@ -47,7 +47,7 @@ async def test_full_flow(hass: HomeAssistant, deco_server, caplog) -> None:
     assert find("main_wifi").state == "on"
     assert find("guest_wifi").state == "off"
     assert find("woonkamer_internet").state == "on"
-    assert find("zolder_mesh").state == "off"
+    assert find("study_room_mesh").state == "off"
     assert find("living_room_backhaul_signal_5_ghz").state == "2"
     names = [c["name"] for c in find("deco_mesh_clients").attributes["clients"]]
     assert names == ["Doorbell", "Gamepc", "Jasper's phone"]
@@ -74,3 +74,13 @@ async def test_full_flow(hass: HomeAssistant, deco_server, caplog) -> None:
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert mock_deco.STATE["writes"] == 0
+
+
+def test_pretty_name():
+    from custom_components.deco_lite.coordinator import pretty_name
+    assert pretty_name("study_room") == "Study Room"
+    assert pretty_name("bedroom") == "Bedroom"
+    assert pretty_name("Living Room") == "Living Room"
+    assert pretty_name("Zolder") == "Zolder"
+    assert pretty_name("TV_hoek") == "Tv Hoek"
+    assert pretty_name(None) == "Deco"

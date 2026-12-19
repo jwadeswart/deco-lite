@@ -49,6 +49,7 @@ logger:
 
 ## Good to know
 
+- **Why the owner account?** The Deco's local login only accepts the owner password; manager accounts only work through TP-Link's cloud in the Deco app, so an integration can't use them. The practical setup is: Deco Lite uses the owner password, and you use a **manager** account in the Deco app day to day, so the two never kick each other out.
 - **Owner session:** only one owner login can be active at a time. If you open the Deco app as the owner, Deco Lite gets logged out. It logs in again on the next poll, and if the Deco keeps refusing it, HA shows a *re-authenticate* prompt. Use a separate **manager** account in the Deco app for yourself.
 - **Legacy firmware:** some older firmware (e.g. certain Deco S7 versions) uses a different, legacy web login. Deco Lite shows "unsupported firmware" for those rather than guessing.
 - **New units** appear after reloading the integration.

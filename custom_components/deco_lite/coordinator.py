@@ -53,6 +53,16 @@ def _signal(value: Any) -> int | None:
         return None
 
 
+def pretty_name(name: Any) -> str:
+    """'study_room' -> 'Study Room'; names you typed yourself ('Zolder', 'Living Room') stay as they are."""
+    if not isinstance(name, str) or not name.strip():
+        return "Deco"
+    name = name.strip()
+    if " " not in name and ("_" in name or name.islower()):
+        return name.replace("_", " ").title()
+    return name
+
+
 def parse_units(raw: list[dict]) -> dict[str, dict]:
     units = {}
     for u in raw:
@@ -62,7 +72,7 @@ def parse_units(raw: list[dict]) -> dict[str, dict]:
         signal = u.get("signal_level") or {}
         inet = u.get("inet_status")
         units[mac] = {
-            "name": u.get("custom_nickname") or (u.get("nickname") or "Deco").replace("_", " ").title(),
+            "name": pretty_name(u.get("custom_nickname") or u.get("nickname")),
             "model": u.get("device_model"),
             "sw_version": u.get("software_ver"),
             "hw_version": u.get("hardware_ver"),

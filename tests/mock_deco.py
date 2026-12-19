@@ -97,7 +97,7 @@ async def admin(request):
              "custom_nickname": b64("Woonkamer"), "device_model": "X50", "software_ver": "1.2", "hardware_ver": "1.0", "signal_level": {}},
             {"mac": "AA-BB-CC-00-00-02", "role": "slave", "group_status": "connected", "nickname": "living_room",
              "device_model": "X50", "signal_level": {"band2_4": "3", "band5": "2"}},
-            {"mac": "AA-BB-CC-00-00-03", "role": "slave", "group_status": "disconnected", "custom_nickname": b64("Zolder"),
+            {"mac": "AA-BB-CC-00-00-03", "role": "slave", "group_status": "disconnected", "custom_nickname": b64("study_room"),
              "signal_level": {"band2_4": 0, "band5": 0}}]}
     elif (endpoint, form) == ("client", "client_list"):
         assert payload["params"]["device_mac"] == "default"
