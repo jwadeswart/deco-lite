@@ -9,7 +9,8 @@ It reads three things and nothing else:
 | **Units** | `binary_sensor.<unit>_mesh` (online in the mesh), `binary_sensor.<main unit>_internet` |
 | **Signal** | `sensor.<unit>_backhaul_signal_2_4_ghz` / `_5_ghz`: the signal level of each satellite's wireless link back into the mesh, as the Deco reports it (diagnostic) |
 | **Wi-Fi** | `binary_sensor.deco_mesh_main_wifi`, `..._guest_wifi`, `..._iot_wifi` (on/off only) |
-| **Clients** | `sensor.deco_mesh_clients` (total, with a `clients` attribute listing name, IP and band), plus counts per 2.4 GHz, 5 GHz and wired |
+| **Clients** | `sensor.deco_mesh_clients` (total, with a `clients` attribute listing name, IP, band and speed), plus counts per 2.4 GHz, 5 GHz and wired |
+| **Traffic** | `sensor.deco_mesh_download` / `sensor.deco_mesh_upload` (sum of all clients) |
 
 ## What it deliberately does not do
 
@@ -20,17 +21,26 @@ It reads three things and nothing else:
 - **No extra Python packages.** It only uses `aiohttp` and `cryptography`, which ship with Home Assistant.
 - Its own HTTP session with no cookie jar, so the Deco session cookie is never shared with anything else.
 
-## Logging
+## Activity log
 
-Changes are logged under `custom_components.deco_lite`:
+Every change appears in HA's **Activity** page (as "Deco …"), in the HA log, and as a `deco_lite_event` event (with `type` and `message`) for automations:
 
-- **WARNING:** a unit goes offline or comes back, internet goes down or up, or a Wi-Fi network is switched on or off.
-- **INFO:** start-up summary, and clients joining or leaving.
-- **DEBUG:** logins and session renewals.
+| type | Example |
+|---|---|
+| `new_device` | New device on the network: Unknown-ESP (192.168.68.99, 2.4 GHz) |
+| `client_joined` / `client_left` | Jasper's phone connected (5 GHz) / Doorbell disconnected |
+| `band_changed` | Jasper's phone switched from 5 GHz to 2.4 GHz |
+| `unit_offline` / `unit_online` | Study Room went offline / Study Room is back online after 2 min (likely a reboot) |
+| `unit_added` / `unit_removed` | Bedroom joined the mesh / disappeared from the mesh |
+| `weak_signal` / `signal_recovered` | Bedroom: 5 GHz backhaul signal dropped to 1 |
+| `internet_down` / `internet_up` | Internet is DOWN (reported by Living Room) |
+| `wifi_changed` | Guest WiFi was turned on |
 
-The same changes are fired as `deco_lite_event` events with `type` set to `unit_offline`, `unit_online`, `internet_down`, `internet_up`, `wifi_changed`, `client_joined` or `client_left`, so you can use them in automations.
+- **New devices:** Deco Lite remembers every device it has ever seen (stored in HA's `.storage`). Devices present at the very first start count as known, so you only get alerts for genuinely new ones.
+- **Weak signal:** set the threshold under *Configure*. The default is 1, meaning a satellite at level 1 or lower is reported.
+- **Traffic:** `sensor.deco_mesh_download` / `_upload` show the current total, with the five busiest devices as attributes. Each client in `sensor.deco_mesh_clients` also has its own speed. Traffic is shown as sensors rather than in Activity, because it changes every poll.
 
-For more detail while testing:
+For more detail in the log file:
 
 ```yaml
 logger:
@@ -45,7 +55,7 @@ logger:
 3. Go to Settings → Devices & services → **Add integration** → *Deco Lite*.
    - **Host:** the IP of the **main** Deco (the one connected to your modem).
    - **Password:** the **owner** account's password (the Deco API only accepts the owner, username `admin`).
-4. Optionally, set the polling interval under *Configure* (default 60 s, minimum 30 s).
+4. Optionally, under *Configure*, set the polling interval (default 60 s, minimum 30 s) and the weak-signal threshold.
 
 ## Good to know
 

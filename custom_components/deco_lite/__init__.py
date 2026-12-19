@@ -8,7 +8,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant
 
 from .api import DecoApi
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+from .const import CONF_SCAN_INTERVAL, CONF_WEAK_SIGNAL, DEFAULT_SCAN_INTERVAL, DEFAULT_WEAK_SIGNAL
 from .coordinator import DecoCoordinator
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -29,8 +29,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     session = make_session(hass)
     api = DecoApi(session, entry.data[CONF_HOST], entry.data[CONF_PASSWORD])
     interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-    coordinator = DecoCoordinator(hass, api, interval)
+    weak = entry.options.get(CONF_WEAK_SIGNAL, DEFAULT_WEAK_SIGNAL)
+    coordinator = DecoCoordinator(hass, api, interval, entry.entry_id, weak)
     try:
+        await coordinator.async_load()
         await coordinator.async_config_entry_first_refresh()
     except Exception:
         await session.close()

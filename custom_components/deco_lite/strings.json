@@ -26,7 +26,7 @@
     "step": {
       "init": {
         "title": "Deco Lite options",
-        "data": {"scan_interval": "Polling interval (seconds, minimum 30)"}
+        "data": {"scan_interval": "Polling interval (seconds, minimum 30)", "weak_signal": "Report a satellite's backhaul as weak at or below this signal level"}
       }
     }
   }

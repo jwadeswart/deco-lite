@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfDataRate
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -26,6 +26,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [
         ClientCount(coordinator, entry.entry_id, key) for key in CLIENT_GROUPS
     ]
+    entities += [MeshTraffic(coordinator, entry.entry_id, d) for d in ("down", "up")]
     for mac, unit in coordinator.data["units"].items():
         # The main unit has no wireless backhaul, so it usually reports no signal.
         for band in ("2g", "5g"):
@@ -77,7 +78,39 @@ class ClientCount(MeshEntity, SensorEntity):
         # Name, IP and band per client; sorted so the list is easy to read in HA.
         return {
             "clients": [
-                {"name": c["name"], "ip": c["ip"], "band": BANDS.get(c["band"], c["band"])}
+                {
+                    "name": c["name"],
+                    "ip": c["ip"],
+                    "band": BANDS.get(c["band"], c["band"]),
+                    "down_kB_s": c["down_kbps"],
+                    "up_kB_s": c["up_kbps"],
+                }
                 for c in sorted(self._matching().values(), key=lambda c: str(c["name"]).lower())
             ]
         }
+
+
+class MeshTraffic(MeshEntity, SensorEntity):
+    """Total current download/upload of all clients, with the busiest devices as attributes."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_device_class = SensorDeviceClass.DATA_RATE
+    _attr_native_unit_of_measurement = UnitOfDataRate.KILOBYTES_PER_SECOND
+    _attr_suggested_unit_of_measurement = UnitOfDataRate.MEGABITS_PER_SECOND
+
+    def __init__(self, coordinator, entry_id, direction):
+        super().__init__(coordinator, entry_id, f"traffic_{direction}")
+        self.direction = direction
+        self._attr_name = "Download" if direction == "down" else "Upload"
+        self._attr_icon = "mdi:download-network" if direction == "down" else "mdi:upload-network"
+
+    @property
+    def native_value(self) -> float:
+        key = f"{self.direction}_kbps"
+        return round(sum(c[key] for c in self.coordinator.data["clients"].values()), 1)
+
+    @property
+    def extra_state_attributes(self):
+        key = f"{self.direction}_kbps"
+        busiest = sorted(self.coordinator.data["clients"].values(), key=lambda c: c[key], reverse=True)[:5]
+        return {"top_devices": [{"name": c["name"], "kB_s": c[key]} for c in busiest if c[key] > 0]}

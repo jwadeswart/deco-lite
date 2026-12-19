@@ -9,6 +9,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import DecoApi, DecoAuthError, DecoError
@@ -85,6 +86,13 @@ def parse_units(raw: list[dict]) -> dict[str, dict]:
     return units
 
 
+def _rate(value: Any) -> float:
+    try:
+        return round(float(value) / 8, 1)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def parse_clients(raw: list[dict]) -> dict[str, dict]:
     clients = {}
     for c in raw:
@@ -97,20 +105,52 @@ def parse_clients(raw: list[dict]) -> dict[str, dict]:
             "name": c.get("name") or mac,
             "ip": c.get("ip"),
             "band": c.get("connection_type") or "unknown",
+            # Same conversion as the upstream integration: raw value / 8 = kB/s.
+            "down_kbps": _rate(c.get("down_speed")),
+            "up_kbps": _rate(c.get("up_speed")),
         }
     return clients
 
 
-class DecoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Polls the Deco and logs what changed."""
+BAND_LABEL = {"band2_4": "2.4 GHz", "band5": "5 GHz", "band5_1": "5 GHz", "band5_2": "5 GHz (2)", "band6": "6 GHz", "wired": "wired"}
 
-    def __init__(self, hass: HomeAssistant, api: DecoApi, scan_interval: int) -> None:
+
+def _band(band: str) -> str:
+    return BAND_LABEL.get(band, band)
+
+
+def _duration(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 1:
+        return "under a minute"
+    if minutes < 90:
+        return f"{minutes} min"
+    return f"{minutes / 60:.1f} h"
+
+
+class DecoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Polls the Deco and records what changed (log file + Activity)."""
+
+    def __init__(
+        self, hass: HomeAssistant, api: DecoApi, scan_interval: int, entry_id: str, weak_signal: int
+    ) -> None:
         super().__init__(
             hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=scan_interval)
         )
         self.api = api
+        self.weak_signal = weak_signal
         self._wifi: dict[str, bool] = {}
         self._wifi_read_at = 0.0
+        self._offline_since: dict[str, float] = {}
+        self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry_id}.known_clients")
+        self._known: dict[str, str] = {}  # mac -> name of every device ever seen
+        self._known_loaded = False
+
+    async def async_load(self) -> None:
+        stored = await self._store.async_load()
+        if isinstance(stored, dict):
+            self._known = stored.get("known", {})
+            self._known_loaded = True
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
@@ -134,39 +174,111 @@ class DecoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "Deco Lite started: %d units (%d online), %d clients, wifi=%s",
                 len(units), sum(u["online"] for u in units.values()), len(clients), self._wifi,
             )
+        self._remember_clients(clients)
         return new
 
-    def _event(self, kind: str, **data: Any) -> None:
-        self.hass.bus.async_fire(EVENT, {"type": kind, **data})
+    # ---- known devices ---------------------------------------------------
+
+    def _remember_clients(self, clients: dict[str, dict]) -> None:
+        first_run = not self._known_loaded
+        changed = False
+        for mac, c in clients.items():
+            if mac not in self._known:
+                if not first_run:
+                    self._record(
+                        "new_device", logging.WARNING,
+                        f"New device on the network: {c['name']} ({c['ip']}, {_band(c['band'])})",
+                        name=c["name"], mac=mac, ip=c["ip"],
+                    )
+                self._known[mac] = c["name"]
+                changed = True
+            elif self._known[mac] != c["name"]:
+                self._known[mac] = c["name"]
+                changed = True
+        if first_run:
+            # Everything present at the very first start counts as already known.
+            self._known_loaded = True
+            _LOGGER.info("Remembered %d existing devices; only new ones will be reported", len(self._known))
+        if changed:
+            self._store.async_delay_save(lambda: {"known": self._known}, 10)
+
+    # ---- activity --------------------------------------------------------
+
+    def _record(self, kind: str, level: int, message: str, **data: Any) -> None:
+        """One change: a line in the HA log and an entry in the Activity page."""
+        _LOGGER.log(level, message)
+        self.hass.bus.async_fire(EVENT, {"type": kind, "message": message, **data})
 
     def _log_changes(self, old: dict, new: dict) -> None:
+        now = time.monotonic()
         for mac, unit in new["units"].items():
+            name = unit["name"]
             before = old["units"].get(mac)
             if before is None:
-                _LOGGER.info("Deco unit appeared: %s", unit["name"])
+                self._record("unit_added", logging.INFO, f"{name} joined the mesh", name=name, mac=mac)
                 continue
-            if before["online"] != unit["online"]:
-                state = "online" if unit["online"] else "OFFLINE"
-                _LOGGER.warning("Deco unit %s is now %s", unit["name"], state)
-                self._event("unit_online" if unit["online"] else "unit_offline", name=unit["name"], mac=mac)
-            if before["internet"] is not None and before["internet"] != unit["internet"]:
-                _LOGGER.warning("Internet on %s is now %s", unit["name"], "up" if unit["internet"] else "DOWN")
-                self._event("internet_up" if unit["internet"] else "internet_down", name=unit["name"])
+
+            if before["online"] and not unit["online"]:
+                self._offline_since[mac] = now
+                self._record("unit_offline", logging.WARNING, f"{name} went offline", name=name, mac=mac)
+            elif not before["online"] and unit["online"]:
+                since = self._offline_since.pop(mac, None)
+                gone = f" after {_duration(now - since)}" if since else ""
+                hint = " (likely a reboot)" if since and now - since < 600 else ""
+                self._record(
+                    "unit_online", logging.WARNING, f"{name} is back online{gone}{hint}",
+                    name=name, mac=mac, offline_seconds=round(now - since) if since else None,
+                )
+
+            if before["internet"] is not None and unit["internet"] is not None and before["internet"] != unit["internet"]:
+                self._record(
+                    "internet_up" if unit["internet"] else "internet_down", logging.WARNING,
+                    f"Internet is {'back up' if unit['internet'] else 'DOWN'} (reported by {name})", name=name,
+                )
+
+            for band, label in (("signal_2g", "2.4 GHz"), ("signal_5g", "5 GHz")):
+                was, cur = before[band], unit[band]
+                if was is None or cur is None or not unit["online"]:
+                    continue
+                if was > self.weak_signal >= cur:
+                    self._record(
+                        "weak_signal", logging.WARNING,
+                        f"{name}: {label} backhaul signal dropped to {cur}", name=name, band=label, signal_level=cur,
+                    )
+                elif was <= self.weak_signal < cur:
+                    self._record(
+                        "signal_recovered", logging.INFO,
+                        f"{name}: {label} backhaul signal recovered to {cur}", name=name, band=label, signal_level=cur,
+                    )
+
         for mac in old["units"].keys() - new["units"].keys():
-            _LOGGER.warning("Deco unit disappeared from the mesh: %s", old["units"][mac]["name"])
+            name = old["units"][mac]["name"]
+            self._record("unit_removed", logging.WARNING, f"{name} disappeared from the mesh", name=name, mac=mac)
 
         for key, on in new["wifi"].items():
             if key in old["wifi"] and old["wifi"][key] != on:
-                _LOGGER.warning("%s was turned %s", WIFI_NETWORKS[key][0], "on" if on else "off")
-                self._event("wifi_changed", network=key, enabled=on)
+                label = WIFI_NETWORKS[key][0]
+                self._record(
+                    "wifi_changed", logging.WARNING, f"{label} was turned {'on' if on else 'off'}",
+                    network=key, enabled=on,
+                )
 
-        joined = new["clients"].keys() - old["clients"].keys()
-        left = old["clients"].keys() - new["clients"].keys()
-        for mac in joined:
-            c = new["clients"][mac]
-            _LOGGER.info("Client joined: %s (%s, %s)", c["name"], c["ip"], c["band"])
-            self._event("client_joined", name=c["name"], mac=mac, band=c["band"])
-        for mac in left:
-            c = old["clients"][mac]
-            _LOGGER.info("Client left: %s", c["name"])
-            self._event("client_left", name=c["name"], mac=mac)
+        old_c, new_c = old["clients"], new["clients"]
+        for mac in new_c.keys() - old_c.keys():
+            c = new_c[mac]
+            if mac in self._known:  # brand-new devices get their own 'new_device' entry
+                self._record(
+                    "client_joined", logging.INFO, f"{c['name']} connected ({_band(c['band'])})",
+                    name=c["name"], mac=mac, band=c["band"],
+                )
+        for mac in old_c.keys() - new_c.keys():
+            c = old_c[mac]
+            self._record("client_left", logging.INFO, f"{c['name']} disconnected", name=c["name"], mac=mac)
+        for mac in new_c.keys() & old_c.keys():
+            was, cur = old_c[mac]["band"], new_c[mac]["band"]
+            if was != cur and "unknown" not in (was, cur):
+                c = new_c[mac]
+                self._record(
+                    "band_changed", logging.INFO, f"{c['name']} switched from {_band(was)} to {_band(cur)}",
+                    name=c["name"], mac=mac, old_band=was, new_band=cur,
+                )

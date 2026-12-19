@@ -14,3 +14,5 @@ WIFI_NETWORKS = {
     "iot": ("IoT WiFi", ("iot", "host")),
 }
 BANDS = {"band2_4": "2.4 GHz", "band5": "5 GHz", "band5_1": "5 GHz", "band5_2": "5 GHz (2)", "band6": "6 GHz", "wired": "Wired"}
+CONF_WEAK_SIGNAL = "weak_signal"
+DEFAULT_WEAK_SIGNAL = 1  # a satellite's backhaul at or below this level counts as weak

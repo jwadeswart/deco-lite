@@ -67,8 +67,8 @@ async def test_full_flow(hass: HomeAssistant, deco_server, caplog) -> None:
     coordinator.api.async_get_units = units_with_offline
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert any("is now OFFLINE" in r.message for r in caplog.records), caplog.text
-    assert {"type": "unit_offline", "name": "Living Room", "mac": "AA:BB:CC:00:00:02"} in events
+    assert any("went offline" in r.message for r in caplog.records), caplog.text
+    assert any(e["type"] == "unit_offline" and e["name"] == "Living Room" for e in events)
     assert hass.states.get(find("living_room_mesh").entity_id).state == "off"
     print("LOG:", [r.getMessage() for r in caplog.records if "deco_lite" in r.name])
 

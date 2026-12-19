@@ -102,8 +102,8 @@ async def admin(request):
     elif (endpoint, form) == ("client", "client_list"):
         assert payload["params"]["device_mac"] == "default"
         res = {"client_list": [
-            {"mac": "11-22-33-44-55-66", "name": b64("Jasper's phone"), "ip": "192.168.68.20", "online": True, "connection_type": "band5"},
-            {"mac": "11-22-33-44-55-77", "name": b64("Gamepc"), "ip": "192.168.68.21", "online": True, "connection_type": "wired"},
+            {"mac": "11-22-33-44-55-66", "name": b64("Jasper's phone"), "ip": "192.168.68.20", "online": True, "connection_type": "band5", "down_speed": 800, "up_speed": 80},
+            {"mac": "11-22-33-44-55-77", "name": b64("Gamepc"), "ip": "192.168.68.21", "online": True, "connection_type": "wired", "down_speed": 32000, "up_speed": 1600},
             {"mac": "11-22-33-44-55-88", "name": b64("Doorbell"), "ip": "192.168.68.22", "online": True, "connection_type": "band2_4"},
             {"mac": "11-22-33-44-55-99", "name": b64("Old tablet"), "ip": "192.168.68.23", "online": False, "connection_type": "band5"}]}
     elif (endpoint, form) == ("wireless", "wlan"):
